@@ -194,6 +194,11 @@ footer{
   var LS_KEY = "ms.key", LS_MODEL = "ms.model", LS_CHAT = "ms.chat", LS_MODELS = "ms.models";
   var SYS = "انت مساعد شخصي ذكي. رد بالمصري الواضح، وباختصار لما السؤال بسيط، وبالتفصيل لما يحتاج. استخدم تنسيق بسيط لما ينفع.";
   var SYS_CODE = "انت مبرمج محترف. لما السؤال يحتاج كود: اكتب الكود كامل وشغال في بلوك منفصل، وحط اسم اللغة بعد الثلاث نقط (زي python أو javascript أو kotlin)، واشرح بالعربي المصري حوالين الكود: إيه اللي بيعمله، وإزاي يشغله، وأي ملاحظة مهمة. الكود نفسه بتعليقات إنجليزي قصيرة بس، والشرح عربي.";
+  var CLAUDE = [
+    { id:"anthropic/claude-sonnet-5.6", name:"Claude Sonnet 5.6 — مدفوع" },
+    { id:"anthropic/claude-haiku-5.5",  name:"Claude Haiku 5.5 — سريع ومدفوع" },
+    { id:"anthropic/claude-opus-5.6",   name:"Claude Opus 5.6 — الأقوى ومدفوع" }
+  ];
   var CODE_PREFS = ["z-ai/glm-5.3:free","nvidia/nemotron-3-ultra-550b-a55b:free","~z-ai/glm-latest:free","prime-intellect/intellect-4:free","particle-ai/particle-1:free"];
 
   var $ = function(s){ return document.querySelector(s); };
@@ -276,9 +281,11 @@ footer{
   /* ---------- models ---------- */
   function fillModels(list){
     var cur = state.model;
+    var ids = CLAUDE.map(function(c){ return c.id; });
+    var merged = CLAUDE.concat(list.filter(function(m){ return ids.indexOf(m.id) < 0; }));
     modelSel.innerHTML = "";
     var seen = false;
-    list.forEach(function(m){
+    merged.forEach(function(m){
       var o = document.createElement("option");
       o.value = m.id; o.textContent = m.name;
       if(m.id === cur) seen = true;
@@ -331,7 +338,7 @@ footer{
   function ApiError(msg){ this.name = "ApiError"; this.message = msg; }
   function errText(status, body){
     if(status===401) return "المفتاح مش مقبول. دوس على ⚙️ فوق وحط مفتاح جديد من openrouter.ai/keys.";
-    if(status===402) return "الحساب مفيهوش رصيد كفاية للموديل ده. جرب موديل تاني من القايمة فوق.";
+    if(status===402) return "الموديل ده مدفوع وحسابك في OpenRouter مفيهوش رصيد. اختار موديل مجاني من القايمة فوق، أو اشحن من openrouter.ai/settings/credits.";
     if(status===429) return "وصلت لحد الرسايل المسموح بيه. استنى شوية وجرب تاني.";
     if(status===404) return "الموديل ده مش موجود دلوقتي. اختار موديل تاني من فوق.";
     if(status>=500) return "سيرفر OpenRouter بيرد بمشكلة دلوقتي. جرب تاني بعد شوية.";
