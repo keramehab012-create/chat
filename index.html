@@ -80,6 +80,7 @@ select#model{
   width:40px;height:40px;display:grid;place-items:center;padding:0;flex:none;
 }
 .iconbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.iconbtn.on{background:var(--brand);color:#fff;border-color:var(--brand)}
 #msgs{flex:1;overflow-y:auto;padding:16px 14px 8px;display:flex;flex-direction:column;gap:12px;scroll-behavior:smooth}
 .msg{max-width:88%;border-radius:18px;padding:12px 15px;box-shadow:var(--shadow);white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere}
 .msg.user{align-self:flex-start;background:var(--user);color:var(--user-ink);border-end-start-radius:6px}
@@ -89,6 +90,11 @@ select#model{
 .msg.asst pre code{background:none;padding:0}
 .msg.asst .li{position:relative;padding-inline-start:1.15em;margin:2px 0}
 .msg.asst .li::before{content:"•";position:absolute;inset-inline-start:.15em;top:0}
+.msg.asst .code{margin:8px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;direction:ltr;text-align:left;background:rgba(127,127,127,.08)}
+.msg.asst .codebar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:rgba(127,127,127,.13);font-size:13px;direction:rtl}
+.msg.asst .codebar .lang{font-weight:700;color:var(--muted);font-family:ui-monospace,Menlo,Consolas,monospace}
+.msg.asst .copybtn{border:0;background:transparent;color:var(--brand);font-size:13px;font-weight:700;padding:2px 4px}
+.msg.asst .code pre{margin:0;background:none;padding:10px 12px;overflow-x:auto;direction:ltr;text-align:left;font-size:14px}
 .msg .meta{display:flex;gap:12px;margin-top:6px;font-size:13px;color:var(--muted)}
 .msg .meta button{background:none;border:0;color:var(--muted);padding:0;font-size:13px;text-decoration:underline}
 .msg .meta button:hover{color:var(--text)}
@@ -151,6 +157,9 @@ footer{
   <header>
     <div class="title">مساعدي</div>
     <div class="spacer"></div>
+    <button class="iconbtn" id="codeMode" title="وضع الكود" aria-label="وضع الكود">
+      <svg viewBox="0 0 24 24"><path d="M8 6 3 12l5 6M16 6l5 6-5 6"/></svg>
+    </button>
     <select id="model" aria-label="الموديل"></select>
     <button class="iconbtn" id="newChat" title="محادثة جديدة" aria-label="محادثة جديدة">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
@@ -184,13 +193,15 @@ footer{
   var MODELS_URL = "https://openrouter.ai/api/v1/models";
   var LS_KEY = "ms.key", LS_MODEL = "ms.model", LS_CHAT = "ms.chat", LS_MODELS = "ms.models";
   var SYS = "انت مساعد شخصي ذكي. رد بالمصري الواضح، وباختصار لما السؤال بسيط، وبالتفصيل لما يحتاج. استخدم تنسيق بسيط لما ينفع.";
+  var SYS_CODE = "انت مبرمج محترف. لما السؤال يحتاج كود: اكتب الكود كامل وشغال في بلوك منفصل، وحط اسم اللغة بعد الثلاث نقط (زي python أو javascript أو kotlin)، واشرح بالعربي المصري حوالين الكود: إيه اللي بيعمله، وإزاي يشغله، وأي ملاحظة مهمة. الكود نفسه بتعليقات إنجليزي قصيرة بس، والشرح عربي.";
+  var CODE_PREFS = ["z-ai/glm-5.3:free","nvidia/nemotron-3-ultra-550b-a55b:free","~z-ai/glm-latest:free","prime-intellect/intellect-4:free","particle-ai/particle-1:free"];
 
   var $ = function(s){ return document.querySelector(s); };
   var setup = $("#setup"), chat = $("#chat"), msgsEl = $("#msgs"), textEl = $("#text"),
       sendBtn = $("#send"), micBtn = $("#mic"), modelSel = $("#model"), keyEl = $("#key"),
       keyErr = $("#keyErr");
 
-  var state = { key:"", model:"openrouter/free", msgs:[], busy:false, ctrl:null, rec:null };
+  var state = { key:"", model:"openrouter/free", msgs:[], busy:false, ctrl:null, rec:null, code:false, prevModel:"" };
 
   function toast(t){
     var s = $("#toast span"); s.textContent = t; s.classList.add("on");
@@ -202,7 +213,12 @@ footer{
   }
   function md(s){
     var out = esc(s);
-    out = out.replace(/```([\s\S]*?)```/g, function(_, code){ return "<pre><code>"+code.replace(/^\n+|\n+$/g,"")+"</code></pre>"; });
+    out = out.replace(/```([a-zA-Z0-9+#._\- ]*)\n?([\s\S]*?)```/g, function(_, lang, code){
+      var L = (lang||"").trim();
+      return '<div class="code"><div class="codebar"><span class="lang">' + (L ? esc(L) : "كود") +
+             '</span><button class="copybtn" type="button">نسخ</button></div><pre><code>' +
+             code.replace(/^\n+|\n+$/g,"") + '</code></pre></div>';
+    });
     out = out.replace(/`([^`\n]+)`/g, "<code>$1</code>");
     out = out.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
     out = out.split("\n").map(function(l){
@@ -217,6 +233,8 @@ footer{
     try{
       state.key = localStorage.getItem(LS_KEY) || "";
       state.model = localStorage.getItem(LS_MODEL) || "openrouter/free";
+      state.code = localStorage.getItem("ms.code") === "1";
+      state.prevModel = localStorage.getItem("ms.modelPrev") || "";
       var raw = localStorage.getItem(LS_CHAT);
       if(raw){ var arr = JSON.parse(raw); if(Array.isArray(arr)) state.msgs = arr.filter(function(m){ return m && m.role && typeof m.content==="string"; }); }
     }catch(e){}
@@ -338,7 +356,7 @@ footer{
     state.ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
 
     var history = state.msgs.slice(-20).map(function(m){ return {role:m.role, content:m.content}; });
-    var payload = { model: state.model, stream:true, messages: [{role:"system", content:SYS}].concat(history) };
+    var payload = { model: state.model, stream:true, messages: [{role:"system", content: state.code ? SYS_CODE : SYS}].concat(history) };
 
     var acc = "";
     function done(text, isErr){
@@ -456,9 +474,61 @@ footer{
     if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); ask(); }
   });
 
+  /* ---------- code blocks: copy ---------- */
+  msgsEl.addEventListener("click", function(e){
+    var b = e.target && e.target.closest ? e.target.closest(".copybtn") : null;
+    if(!b) return;
+    var box = b.closest(".code");
+    var codeEl = box ? box.querySelector("code") : null;
+    if(!codeEl) return;
+    var txt = codeEl.textContent;
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(function(){ toast("الكود اتنسخ"); }, function(){ toast("مش قادر أنسخ"); });
+    } else { toast("مش قادر أنسخ"); }
+  });
+
+  /* ---------- code mode ---------- */
+  function paintCodeMode(){
+    var b = $("#codeMode");
+    b.classList.toggle("on", !!state.code);
+    b.setAttribute("aria-pressed", state.code ? "true" : "false");
+  }
+  function pickCodeModel(){
+    var opts = Array.prototype.map.call(modelSel.options, function(o){ return o.value; });
+    for(var i=0;i<CODE_PREFS.length;i++){ if(opts.indexOf(CODE_PREFS[i]) >= 0) return CODE_PREFS[i]; }
+    return "openrouter/free";
+  }
+  $("#codeMode").onclick = function(){
+    state.code = !state.code;
+    try{ localStorage.setItem("ms.code", state.code ? "1" : "0"); }catch(e){}
+    if(state.code){
+      state.prevModel = state.model;
+      try{ localStorage.setItem("ms.modelPrev", state.prevModel); }catch(e){}
+      state.model = pickCodeModel();
+      try{ localStorage.setItem(LS_MODEL, state.model); }catch(e){}
+      if(modelSel.querySelector('option[value="'+state.model+'"]')) modelSel.value = state.model;
+      toast("وضع الكود: " + (modelSel.options[modelSel.selectedIndex] || {}).textContent);
+    } else {
+      if(state.prevModel){ state.model = state.prevModel; try{ localStorage.setItem(LS_MODEL, state.model); }catch(e){}
+        if(modelSel.querySelector('option[value="'+state.model+'"]')) modelSel.value = state.model; }
+      toast("وضع الكود اتقفل");
+    }
+    paintCodeMode();
+  };
+
   /* ---------- voice ---------- */
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if(!SR){ micBtn.style.display = "none"; }
+  if(window.AndroidSpeech && window.AndroidSpeech.start){
+    window.__onSpeech = function(t){
+      if(!t) return;
+      textEl.value = (textEl.value ? textEl.value + " " : "") + t;
+      autosize(); textEl.focus();
+      micBtn.classList.remove("on");
+    };
+    micBtn.onclick = function(){
+      try{ window.AndroidSpeech.start(); micBtn.classList.add("on"); setTimeout(function(){ micBtn.classList.remove("on"); }, 8000); }catch(e){}
+    };
+  } else if(!SR){ micBtn.style.display = "none"; }
   else{
     micBtn.onclick = function(){
       if(state.rec){ state.rec.stop(); return; }
@@ -485,6 +555,7 @@ footer{
 
   /* ---------- boot ---------- */
   load();
+  paintCodeMode();
   if(state.key) openChat(); else openSetup();
   window.addEventListener("beforeunload", saveChat);
 })();
